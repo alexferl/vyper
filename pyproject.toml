@@ -1,3 +1,85 @@
 [build-system]
-requires = ["setuptools"]
-build-backend = "setuptools.build_meta"
+build-backend = "hatchling.build"
+requires = [ "hatchling" ]
+
+[project]
+name = "vyper-config"
+description = "Python configuration with (more) fangs"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+  { name = "Alexandre Ferland", email = "me@alexferl.com" },
+]
+requires-python = ">=3.11"
+classifiers = [
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dynamic = [ "version" ]
+dependencies = [
+  "distconfig3>=1.0.1",
+  "pyyaml>=6.0.1",
+  "watchdog>=3.0.0",
+]
+optional-dependencies.consul = [ "python-consul>=1.1.0" ]
+optional-dependencies.etcd = [ "python-etcd>=0.4.5" ]
+optional-dependencies.zookeeper = [ "kazoo>=2.9.0" ]
+urls.Homepage = "https://github.com/alexferl/vyper"
+
+[dependency-groups]
+dev = [
+  "coverage==7.18.0",
+  "flask>=3.0.3",
+  "kazoo>=2.9.0",
+  "mypy==2.5.0",
+  "pre-commit==4.7.0",
+  "python-consul>=1.1.0",
+  "python-etcd>=0.4.5",
+  "ruff==0.17.8",
+]
+
+[tool.hatch]
+version.path = "VERSION"
+version.pattern = "^(?P<version>[^\\s]+)"
+build.targets.wheel.packages = [ "vyper" ]
+
+[tool.ruff]
+line-length = 120
+lint.select = [
+  "B",   # flake8-bugbear
+  "C4",  # flake8-comprehensions
+  "E",   # pycodestyle errors
+  "F",   # pyflakes
+  "I",   # isort
+  "SIM", # flake8-simplify
+  "UP",  # pyupgrade
+  "W",   # pycodestyle warnings
+]
+
+[tool.pyproject-fmt]
+column_width = 120
+indent = 2
+keep_full_version = true
+max_supported_python = "3.15"
+
+[tool.mypy]
+exclude = [ "build/", "examples/" ]
+ignore_missing_imports = true
+disallow_untyped_defs = true
+
+[tool.coverage]
+run.source = [ "vyper" ]
+run.branch = true
+report.exclude_also = [
+  "if __name__ == .__main__.:",
+]
+report.skip_covered = true
+report.show_missing = true

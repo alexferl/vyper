@@ -1,19 +1,14 @@
+import json
 import logging
 import os
 import pathlib
+import tomllib
+from collections.abc import Mapping
+from typing import Any
 
-import toml
 import yaml
 
-try:
-    import ujson as json
-except ImportError:
-    import json
-
-try:
-    FileNotFoundError
-except NameError:
-    FileNotFoundError = OSError
+from . import errors
 
 log = logging.getLogger("vyper.util")
 
@@ -21,62 +16,66 @@ log = logging.getLogger("vyper.util")
 class ConfigParserError(Exception):
     """Denotes failing to parse configuration file."""
 
-    def __init__(self, message, *args):
+    def __init__(self, message: str, *args: object) -> None:
         self.message = message
-        super(ConfigParserError, self).__init__(message, *args)
+        super().__init__(message, *args)
 
-    def __str__(self):
-        return "While parsing config: {0}".format(self.message)
+    def __str__(self) -> str:
+        return f"While parsing config: {self.message}"
 
 
-def abs_pathify(in_path):
-    log.info("Trying to resolve absolute path to {0}".format(in_path))
+def abs_pathify(in_path: str | os.PathLike[str]) -> pathlib.Path | None:
+    log.info("Trying to resolve absolute path to %s", in_path)
 
     try:
         return pathlib.Path(in_path).resolve()
-    except FileNotFoundError as e:
-        log.error('Couldn"t discover absolute path: {0}'.format(e))
-        return ""
+    except (OSError, RuntimeError) as exc:
+        log.error("Couldn't discover absolute path: %s", exc)
+        return None
 
 
-def exists(path):
+def exists(path: str | os.PathLike[str]) -> bool:
     try:
-        os.stat(str(path))
-        return True
-    except FileNotFoundError:
+        os.stat(path)
+    except OSError:
         return False
+    return True
 
 
-def unmarshall_config_reader(r, d, config_type):
+def unmarshall_config_reader(
+    reader: str | bytes | Mapping[str, Any],
+    data: dict[str, Any],
+    config_type: str,
+) -> dict[str, Any]:
+    """Parse a configuration document and merge it into ``data``."""
     config_type = config_type.lower()
 
-    if config_type in ["yaml", "yml"]:
-        try:
-            f = yaml.safe_load(r)
-            try:
-                d.update(yaml.safe_load(f))
-            except AttributeError:  # to read files
-                d.update(f)
-        except Exception as e:
-            raise ConfigParserError(e)
+    if isinstance(reader, Mapping):
+        data.update(reader)
+        return data
 
+    if config_type in ("yaml", "yml"):
+        try:
+            parsed = yaml.safe_load(reader)
+        except yaml.YAMLError as exc:
+            raise ConfigParserError(str(exc)) from exc
     elif config_type == "json":
         try:
-            f = json.loads(r)
-            d.update(f)
-        except Exception as e:
-            raise ConfigParserError(e)
-
+            parsed = json.loads(reader)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ConfigParserError(str(exc)) from exc
     elif config_type == "toml":
         try:
-            try:
-                d.update(toml.loads(r))
-            except TypeError:  # to read files
-                try:
-                    d.update(toml.load(r))
-                except TypeError:  # to read streams
-                    d.update(r)
-        except Exception as e:
-            raise ConfigParserError(e)
+            parsed = tomllib.loads(reader.decode("utf-8") if isinstance(reader, bytes) else reader)
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+            raise ConfigParserError(str(exc)) from exc
+    else:
+        raise errors.UnsupportedConfigError(config_type)
 
-    return d
+    if parsed is None:
+        parsed = {}
+    if not isinstance(parsed, Mapping):
+        raise ConfigParserError("configuration root must be a mapping")
+
+    data.update(parsed)
+    return data

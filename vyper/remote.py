@@ -1,70 +1,73 @@
-from distconfig import Proxy
-import toml
-import yaml
+from __future__ import annotations
 
-try:
-    import ujson as json
-except ImportError:
-    import json
+import json
+import tomllib
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+import yaml
+from distconfig import Proxy
 
 from . import constants, errors
 
-PROVIDER_TYPE = {
+if TYPE_CHECKING:
+    from .vyper import Vyper
+
+PROVIDER_TYPE: dict[str, str] = {
     "consul": "distconfig.backends.consul.ConsulBackend",
     "etcd": "distconfig.backends.etcd.EtcdBackend",
     "zookeeper": "distconfig.backends.zookeeper.ZooKeeperBackend",
 }
 
 
-class RemoteProvider(object):
-    def __init__(self, provider, client, path, v):
+class RemoteProvider:
+    def __init__(self, provider: str, client: Any, path: str, v: Vyper) -> None:
         self.v = v
+        self._provider = provider
+        self._client = client
+        self.path = path
+
         config_type = self.v._config_type
-        if config_type != "" and config_type in constants.SUPPORTED_EXTENSIONS:
-            self.config_type = config_type
-        else:
+        if config_type == "" or config_type not in constants.SUPPORTED_EXTENSIONS:
             raise errors.UnsupportedConfigError(config_type)
+        self.config_type = config_type
 
-        provider = PROVIDER_TYPE.get(provider)
-        self.proxy = Proxy.configure(provider, client=client, parser=self._get_parser())
+        proxy_provider = PROVIDER_TYPE.get(provider)
+        if proxy_provider is None:
+            raise errors.UnsupportedRemoteProviderError(provider)
 
-        self.config = self.proxy.get_config(path)
-
-    @property
-    def provider(self):
-        return self.provider
-
-    @property
-    def client(self):
-        return self.client
+        self.proxy = Proxy.configure(proxy_provider, client=client, parser=self._get_parser())
+        self.config: dict[str, Any] = self.proxy.get_config(path)
 
     @property
-    def path(self):
-        return self.path
+    def provider(self) -> str:
+        return self._provider
 
-    def _get_parser(self):
+    @property
+    def client(self) -> Any:
+        return self._client
+
+    def _get_parser(self) -> Callable[[str], Any]:
         if self.config_type == "json":
             return json.loads
-        elif self.config_type in ["yaml", "yml"]:
+        if self.config_type in ("yaml", "yml"):
             return yaml.safe_load
-        elif self.config_type == "toml":
-            return toml.loads
+        if self.config_type == "toml":
+            return tomllib.loads
+        raise errors.UnsupportedConfigError(self.config_type)
 
-    def get(self):
-        d = {}
-        for k, v in self.config.items():
-            d[k] = v
+    def get(self) -> str | dict[str, Any]:
+        data = dict(self.config.items())
 
         if self.config_type != "toml":
-            return json.dumps(d)
-        else:
-            return d
+            return json.dumps(data)
+        return data
 
-    def add_listener(self, cb=None):
+    def add_listener(self, cb: Callable[..., Any] | None = None) -> None:
         if cb is not None:
             self.proxy.backend.add_listener(cb)
         else:
             self.proxy.backend.add_listener(self._update_kvstore)
 
-    def _update_kvstore(self, e):
+    def _update_kvstore(self, e: Any) -> None:
         self.v._kvstore = e

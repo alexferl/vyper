@@ -1,5 +1,7 @@
 import sys
+
 from flask import Flask
+
 from vyper import FlagsProvider, v
 
 app = Flask(__name__)
@@ -11,9 +13,7 @@ def update_config():
 
 
 fp = FlagsProvider()
-fp.add_argument(
-    "--hello", type=str, help="From where to say hello (default %(default)s)"
-)
+fp.add_argument("--hello", type=str, help="From where to say hello (default %(default)s)")
 v.bind_flags(fp, sys.argv)
 update_config()
 v.watch_config()

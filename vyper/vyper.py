@@ -1,14 +1,20 @@
+from __future__ import annotations
+
 import argparse
 import logging
 import os
+import pathlib
 import pprint
+from collections.abc import Callable, KeysView, Mapping, Sequence
+from contextlib import suppress
+from typing import Any
 
 from . import constants, errors, remote, util, watch
 
 log = logging.getLogger("vyper")
 
 
-class Vyper(object):
+class Vyper:
     """Vyper is a prioritized configuration registry. It maintains a set of
     configuration sources, fetches values to populate those, and provides
     them according to the source's priority.
@@ -45,16 +51,16 @@ class Vyper(object):
         }
     """
 
-    def __init__(self, config_name="config", key_delimiter="."):
+    def __init__(self, config_name: str = "config", key_delimiter: str = ".") -> None:
         # Delimiter that separates a list of keys
         # used to access a nested value in one go.
         self._key_delimiter = key_delimiter
 
         # A set of paths to look for the config file in.
-        self._config_paths = []
+        self._config_paths: list[pathlib.Path] = []
 
         # A set of remote providers to search for the configuration.
-        self._remote_providers = []
+        self._remote_providers: list[remote.RemoteProvider] = []
 
         # Name of file to look for inside the path.
         self._config_name = config_name
@@ -63,48 +69,48 @@ class Vyper(object):
         self._env_prefix = ""
 
         self._automatic_env_applied = False
-        self._env_key_replacer = None
+        self._env_key_replacer: tuple[str, str] | None = None
 
-        self._aliases = {}
-        self._override = {}
-        self._args = {}
-        self._env = {}
-        self._config = {}
-        self._kvstore = {}
-        self._defaults = {}
+        self._aliases: dict[str, str] = {}
+        self._override: dict[str, Any] = {}
+        self._args: dict[str, Any] = {}
+        self._env: dict[str, Any] = {}
+        self._config: dict[str, Any] = {}
+        self._kvstore: dict[str, Any] = {}
+        self._defaults: dict[str, Any] = {}
 
-        self._on_config_change = None
-        self._on_remote_config_change = None
+        self._on_config_change: Callable[[], None] | None = None
+        self._on_remote_config_change: Callable[[Any], None] | None = None
 
         self.parse_argv_disabled = False
 
-    def on_config_change(self, func, *args, **kwargs):
+    def on_config_change(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         self._on_config_change = lambda: func(*args, **kwargs)
 
-    def watch_config(self):
+    def watch_config(self) -> None:
         config_file = self._get_config_file()
         watcher = watch.get_watcher(config_file, self)
         watcher.start()
 
-    def set_config_file(self, file_):
+    def set_config_file(self, file_: str) -> None:
         """Explicitly define the path, name and extension of the config file
         Vyper will use this and not check any of the config paths.
         """
         self._config_file = file_
 
-    def set_env_prefix(self, prefix):
+    def set_env_prefix(self, prefix: str) -> None:
         """Define a prefix that ENVIRONMENT variables will use.
         e.g. if your prefix is "spf", the env registry will look
         for env. variables that start with "SPF_"
         """
         self._env_prefix = prefix
 
-    def _merge_with_env_prefix(self, key):
+    def _merge_with_env_prefix(self, key: str) -> str:
         if self._env_prefix != "":
-            return ("{0}_{1}".format(self._env_prefix, key)).upper()
+            return f"{self._env_prefix}_{key}".upper()
         return key.upper()
 
-    def _get_env(self, key):
+    def _get_env(self, key: str) -> str | None:
         """Wrapper around os.getenv() which replaces characters
         in the original key. This allows env vars which have different keys
         than the config object keys.
@@ -113,20 +119,22 @@ class Vyper(object):
             key = key.replace(*self._env_key_replacer)
         return os.getenv(key)
 
-    def config_file_used(self):
+    def config_file_used(self) -> str:
         """Return the file used to populate the config registry."""
         return self._config_file
 
-    def add_config_path(self, path):
+    def add_config_path(self, path: str | os.PathLike[str]) -> None:
         """Add a path for Vyper to search for the config file in.
         Can be called multiple times to define multiple search paths.
         """
         abspath = util.abs_pathify(path)
+        if abspath is None:
+            return
         if abspath not in self._config_paths:
-            log.info("Adding {0} to paths to search".format(abspath))
+            log.info("Adding %s to paths to search", abspath)
             self._config_paths.append(abspath)
 
-    def add_remote_provider(self, provider, client, path):
+    def add_remote_provider(self, provider: str, client: Any, path: str) -> None:
         """Adds a remote configuration source.
         Remote Providers are searched in the order they are added.
         provider is a string value, "etcd", "consul" and "zookeeper" are
@@ -142,27 +150,22 @@ class Vyper(object):
 
         host = ""
         if provider == "etcd":
-            host = "{0}://{1}:{2}".format(client.protocol, client.host, client.port)
+            host = f"{client.protocol}://{client.host}:{client.port}"
         elif provider == "consul":
-            host = "{0}://{1}:{2}".format(
-                client.http.scheme, client.http.host, client.http.port
-            )
+            host = f"{client.http.scheme}://{client.http.host}:{client.http.port}"
         elif provider == "zookeeper":
-            host = ",".join(str("{0}:{1}".format(h[0], h[1])) for h in client.hosts)
+            host = ",".join(f"{node[0]}:{node[1]}" for node in client.hosts)
 
-        log.info("Adding {0}:{1} to remote provider list".format(provider, host))
+        log.info("Adding %s:%s to remote provider list", provider, host)
 
         rp = remote.RemoteProvider(provider, client, path, self)
         if not self._provider_path_exists(rp):
             self._remote_providers.append(rp)
 
-    def _provider_path_exists(self, rp):
-        for p in self._remote_providers:
-            if p.path == rp.path:
-                return True
-        return False
+    def _provider_path_exists(self, rp: remote.RemoteProvider) -> bool:
+        return any(provider.path == rp.path for provider in self._remote_providers)
 
-    def _search_dict(self, d, keys):
+    def _search_dict(self, d: Mapping[str, Any], keys: Sequence[str]) -> Any:
         if not keys:
             return d
         for key in keys:
@@ -174,7 +177,7 @@ class Vyper(object):
             else:
                 return None
 
-    def get(self, key):
+    def get(self, key: str) -> Any:
         """Vyper is essentially repository for configurations.
         `get` can retrieve any value given the key to use.
         `get` has the behavior of returning the value associated with the first
@@ -196,43 +199,42 @@ class Vyper(object):
 
         return val
 
-    def get_string(self, key):
+    def get_string(self, key: str) -> str:
         val = self.get(key)
         return str(val) if val is not None else ""
 
-    def get_bool(self, key):
+    def get_bool(self, key: str) -> bool:
         val = self.get(key)
-        if isinstance(val, str):
-            if val.lower() == "false":
-                return False
+        if isinstance(val, str) and val.lower() == "false":
+            return False
         return bool(val)
 
-    def get_int(self, key):
+    def get_int(self, key: str) -> int:
         val = self.get(key)
         return int(val) if val is not None else 0
 
-    def get_float(self, key):
+    def get_float(self, key: str) -> float:
         val = self.get(key)
         return float(val) if val is not None else 0.0
 
-    def get_bytes(self, key):
-        return b"{0}".format(self.get(key))
+    def get_bytes(self, key: str) -> bytes:
+        val = self.get(key)
+        return str(val).encode("utf-8") if val is not None else b""
 
-    def sub(self, key):
+    def sub(self, key: str) -> Vyper | None:
         """Returns new Vyper instance representing a sub tree of this instance."""
         subv = Vyper()
         data = self.get(key)
         if isinstance(data, dict):
             subv._config = data
             return subv
-        else:
-            return None
+        return None
 
-    def unmarshall_key(self, key, cls):
+    def unmarshall_key(self, key: str, cls: type[Any]) -> None:
         """Takes a single key and unmarshalls it into a class."""
-        return setattr(cls, key, self.get(key))
+        setattr(cls, key, self.get(key))
 
-    def unmarshall(self, cls):
+    def unmarshall(self, cls: type[Any]) -> type[Any]:
         """Unmarshalls the config into a class. Make sure that the tags on
         the attributes of the class are properly set.
         """
@@ -241,47 +243,44 @@ class Vyper(object):
 
         return cls
 
-    def bind_args(self, parser):
+    def bind_args(self, parser: argparse.ArgumentParser | Mapping[str, Any]) -> None:
         if isinstance(parser, argparse.ArgumentParser):
-            return self._bind_parser_values(parser)
+            self._bind_parser_values(parser)
         else:
-            return self.bind_arg_values(parser)
+            self.bind_arg_values(parser)
 
-    def bind_arg(self, key, arg):
-        return self.bind_arg_value(key, arg)
+    def bind_arg(self, key: str, arg: Any) -> None:
+        self.bind_arg_value(key, arg)
 
-    def _parse_args(self, parser, overrides=None):
+    def _parse_args(self, parser: argparse.ArgumentParser, overrides: Sequence[str] | None = None) -> dict[str, Any]:
         if overrides:
             return vars(parser.parse_args(overrides))
         if not self.parse_argv_disabled:
             return vars(parser.parse_args())
-        else:
-            return vars(parser.parse_args([]))
+        return vars(parser.parse_args([]))
 
-    def _bind_parser_values(self, parser, overrides=None):
+    def _bind_parser_values(self, parser: argparse.ArgumentParser, overrides: Sequence[str] | None = None) -> None:
         # method mostly for testing, use bind_args()
         args = self._parse_args(parser, overrides)
-        defaults = {k: parser.get_default(k) for k in args.keys()}
+        defaults = {k: parser.get_default(k) for k in args}
 
         for k, v in defaults.items():
             self.set_default(k, v)
             if args[k] != defaults[k]:
                 self.bind_arg(k, args[k])
 
-    def bind_arg_values(self, args):
+    def bind_arg_values(self, args: Mapping[str, Any]) -> None:
         for k, v in args.items():
-            try:
+            with suppress(ValueError):
                 self.bind_arg_value(k, v)
-            except ValueError:
-                pass
 
-    def bind_arg_value(self, key, arg):
+    def bind_arg_value(self, key: str, arg: Any) -> None:
         if arg is None:
-            raise ValueError("arg for {0} is None".format(key))
+            raise ValueError(f"arg for {key} is None")
 
         self._args[key.lower()] = arg
 
-    def bind_env(self, *input_):
+    def bind_env(self, *input_: str) -> str | None:
         """Binds a Vyper key to a ENV variable.
         ENV variables are case sensitive.
         If only a key is provided, it will use the env key matching the key,
@@ -293,16 +292,13 @@ class Vyper(object):
 
         key = input_[0].lower()
 
-        if len(input_) == 1:
-            env_key = self._merge_with_env_prefix(key)
-        else:
-            env_key = input_[1]
+        env_key = self._merge_with_env_prefix(key) if len(input_) == 1 else input_[1]
 
         self._env[key] = env_key
 
         if self._key_delimiter in key:
             parts = input_[0].split(self._key_delimiter)
-            env_info = {"path": parts[1:-1], "final_key": parts[-1], "env_key": env_key}
+            env_info: dict[str, Any] = {"path": parts[1:-1], "final_key": parts[-1], "env_key": env_key}
 
             if self._env.get(parts[0]) is None:
                 self._env[parts[0]] = [env_info]
@@ -311,26 +307,25 @@ class Vyper(object):
 
         return None
 
-    def _find_real_key(self, key, source):
-        return next(
-            (real for real in source.keys() if real.lower() == key.lower()), None
-        )
+    def _find_real_key(self, key: str, source: Mapping[str, Any]) -> str | None:
+        return next((real for real in source if real.lower() == key.lower()), None)
 
-    def _find_insensitive(self, key, source):
+    def _find_insensitive(self, key: str, source: Mapping[str, Any]) -> Any:
         real_key = self._find_real_key(key, source)
-        return source.get(real_key)
+        return source.get(real_key) if real_key is not None else None
 
-    def _set_insensitive(self, key, val, source):
+    def _set_insensitive(self, key: str, val: Any, source: dict[str, Any] | None) -> bool:
         if source:
             real_key = self._find_real_key(key, source)
             if real_key is None:
-                msg = "No case insensitive variant of {0} found.".format(key)
+                msg = f"No case insensitive variant of {key} found."
                 raise KeyError(msg)
 
             source[real_key] = val
             return True
+        return False
 
-    def _find(self, key):
+    def _find(self, key: str) -> Any:
         """Given a key, find the value
         Vyper will check in the following order:
         override, arg, env, config file, key/value store, default
@@ -341,13 +336,13 @@ class Vyper(object):
         # OVERRIDES
         val = self._override.get(key)
         if val is not None:
-            log.debug("{0} found in override: {1}".format(key, val))
+            log.debug("%s found in override: %s", key, val)
             return val
 
         # ARGS
         val = self._args.get(key)
         if val is not None:
-            log.debug("{0} found in args: {1}".format(key, val))
+            log.debug("%s found in args: %s", key, val)
             return val
 
         # ENVIRONMENT VARIABLES
@@ -362,26 +357,22 @@ class Vyper(object):
                 val = self._get_env(self._merge_with_env_prefix(key.replace(".", "_")))
 
             if val is not None:
-                log.debug("{0} found in environment: {1}".format(key, val))
+                log.debug("%s found in environment: %s", key, val)
                 return val
 
         env_key = self._find_insensitive(key, self._env)
-        log.debug("Looking for {0} in env".format(key))
+        log.debug("Looking for %s in env", key)
         if isinstance(env_key, list):
             parent = self._find_insensitive(key, self._config)
             found_in_env = False
-            log.debug("Found env key parent {0}: {1}".format(key, parent))
+            log.debug("Found env key parent %s: %s", key, parent)
 
             for item in env_key:
-                log.debug(
-                    "{0} registered as env var parent {1}:".format(key, item["env_key"])
-                )
+                log.debug("%s registered as env var parent %s:", key, item["env_key"])
                 val = self._get_env(item["env_key"])
 
                 if val is not None:
-                    log.debug(
-                        "{0} found in environment: {1}".format(item["env_key"], val)
-                    )
+                    log.debug("%s found in environment: %s", item["env_key"], val)
                     temp = parent
                     for path in item["path"]:
                         real_key = self._find_real_key(path, temp)
@@ -390,24 +381,23 @@ class Vyper(object):
                     if self._set_insensitive(item["final_key"], val, temp):
                         found_in_env = True
                 else:
-                    log.debug("{0} env value unset".format(item["env_key"]))
+                    log.debug("%s env value unset", item["env_key"])
 
             if found_in_env:
                 return parent
 
         elif env_key is not None:
-            log.debug("{0} registered as env var: {1}".format(key, env_key))
+            log.debug("%s registered as env var: %s", key, env_key)
             val = self._get_env(env_key)
             if val is not None:
-                log.debug("{0} found in environment: {1}".format(env_key, val))
+                log.debug("%s found in environment: %s", env_key, val)
                 return val
-            else:
-                log.debug("{0} env value unset".format(env_key))
+            log.debug("%s env value unset", env_key)
 
         # CONFIG FILE
         val = self._find_insensitive(key, self._config)
         if val is not None:
-            log.debug("{0} found in config: {1}".format(key, val))
+            log.debug("%s found in config: %s", key, val)
             return val
 
         # Test for nested config parameter
@@ -418,13 +408,13 @@ class Vyper(object):
             if source is not None and isinstance(source, dict):
                 val = self._search_dict(source, path[1::])
                 if val is not None:
-                    log.debug("{0} found in nested config: {1}".format(key, val))
+                    log.debug("%s found in nested config: %s", key, val)
                     return val
 
         # KEY/VALUE STORE
         val = self._kvstore.get(key)
         if val is not None:
-            log.debug("{0} found in key/value store: {1}".format(key, val))
+            log.debug("%s found in key/value store: %s", key, val)
             return val
 
         # DEFAULTS
@@ -434,7 +424,7 @@ class Vyper(object):
 
         return None
 
-    def _find_in_defaults(self, key):
+    def _find_in_defaults(self, key: str) -> Any:
         val = self._find_insensitive(key, self._defaults)
         if val is not None:
             return val
@@ -449,7 +439,7 @@ class Vyper(object):
 
         return None
 
-    def is_set(self, key):
+    def is_set(self, key: str) -> bool:
         """Check to see if the key has been set in any of the data locations."""
         path = key.split(self._key_delimiter)
 
@@ -463,29 +453,29 @@ class Vyper(object):
 
         return val is not None
 
-    def automatic_env(self):
+    def automatic_env(self) -> None:
         """Have Vyper check ENV variables for all keys set in
         config, default & args.
         """
         self._automatic_env_applied = True
 
-    def set_env_key_replacer(self, old, new):
+    def set_env_key_replacer(self, old: str, new: str) -> None:
         """Sets the strings.Replacer on the Vyper object.
         Useful for mapping an environment variable to a key that does
         not match it.
         """
         self._env_key_replacer = old, new
 
-    def register_alias(self, alias, key):
+    def register_alias(self, alias: str, key: str) -> None:
         """Aliases provide another accessor for the same key.
         This enables one to change a name without breaking the application.
         """
         alias = alias.lower()
         key = key.lower()
         if alias != key and alias != self._real_key(key):
-            exists = self._aliases.get(alias)
+            existing = self._aliases.get(alias)
 
-            if exists is None:
+            if existing is None:
                 # if we alias something that exists in one of the dicts to
                 # another name, we'll never be able to get that value using the
                 # original name, so move the config value to the new _real_key.
@@ -508,28 +498,22 @@ class Vyper(object):
 
                 self._aliases[alias] = key
         else:
-            log.warning(
-                "Creating circular reference alias {0} {1} {2}".format(
-                    alias, key, self._real_key(key)
-                )
-            )
+            log.warning("Creating circular reference alias %s %s %s", alias, key, self._real_key(key))
 
-    def _real_key(self, key):
+    def _real_key(self, key: str) -> str:
         new_key = self._aliases.get(key)
         if new_key is not None:
             return self._real_key(new_key)
-        else:
-            return key
+        return key
 
-    def in_config(self, key):
+    def in_config(self, key: str) -> Any:
         """Check to see if the given key (or an alias) is in the config file."""
         # if the requested key is an alias, then return the proper key
         key = self._real_key(key)
 
-        exists = self._config.get(key)
-        return exists
+        return self._config.get(key)
 
-    def set_default(self, key, value):
+    def set_default(self, key: str, value: Any) -> None:
         """Set the default value for this key.
         Default only used when no value is provided by the user via
         arg, config or env.
@@ -537,7 +521,7 @@ class Vyper(object):
         k = self._real_key(key.lower())
         self._defaults[k] = value
 
-    def set(self, key, value):
+    def set(self, key: str, value: Any) -> None:
         """Sets the value for the key in the override register.
         Will be used instead of values obtained via
         args, config file, env, defaults or key/value store.
@@ -545,150 +529,151 @@ class Vyper(object):
         k = self._real_key(key.lower())
         self._override[k] = value
 
-    def read_in_config(self):
+    def read_in_config(self) -> dict[str, Any]:
         """Vyper will discover and load the configuration file from disk
         and key/value stores, searching in one of the defined paths.
         """
         log.info("Attempting to read in config file")
-        if self._get_config_type() not in constants.SUPPORTED_EXTENSIONS:
-            raise errors.UnsupportedConfigError(self._get_config_type())
+        config_file = self._require_config_file()
+        config_type = self._get_config_type()
+        if config_type not in constants.SUPPORTED_EXTENSIONS:
+            raise errors.UnsupportedConfigError(config_type)
 
-        with open(self._get_config_file()) as fp:
+        with open(config_file, encoding="utf-8") as fp:
             f = fp.read()
 
-        self._config = {}
+        config: dict[str, Any] = {}
+        self._unmarshall_reader(f, config)
+        self._config = config
 
-        return self._unmarshall_reader(f, self._config)
+        return self._config
 
-    def merge_in_config(self):
+    def merge_in_config(self) -> None:
         log.info("Attempting to merge in config file")
-        if self._get_config_type() not in constants.SUPPORTED_EXTENSIONS:
-            raise errors.UnsupportedConfigError(self._get_config_type())
+        config_file = self._require_config_file()
+        config_type = self._get_config_type()
+        if config_type not in constants.SUPPORTED_EXTENSIONS:
+            raise errors.UnsupportedConfigError(config_type)
 
-        with open(self._get_config_file()) as fp:
+        with open(config_file, encoding="utf-8") as fp:
             f = fp.read()
 
-        return self.merge_config(f)
+        self.merge_config(f)
 
-    def read_config(self, f):
+    def read_config(self, f: str | bytes | Mapping[str, Any]) -> None:
         """Vyper will read a configuration file, setting existing keys to
         `None` if the key does not exist in the file.
         """
         self._unmarshall_reader(f, self._config)
 
-    def merge_config(self, f):
+    def merge_config(self, f: str | bytes | Mapping[str, Any]) -> None:
         if self._config is None:
             self._config = {}
 
-        cfg = {}
-        cfg = self._unmarshall_reader(f, cfg)
+        cfg: dict[str, Any] = {}
+        self._unmarshall_reader(f, cfg)
 
         self._merge_dicts(cfg, self._config)
 
-    def _merge_dicts(self, src, target):
+    def _merge_dicts(self, src: Mapping[str, Any], target: dict[str, Any]) -> None:
         for k, v in src.items():
             if isinstance(v, dict) and k in target:
                 self._merge_dicts(v, target[k])
             else:
                 target[k] = v
 
-    def read_remote_config(self):
+    def read_remote_config(self) -> None:
         """Attempts to get configuration from a remote source
         and read it in the remote configuration registry.
         """
-        return self._get_key_value_config()
+        self._get_key_value_config()
 
-    def _unmarshall_reader(self, f, d):
+    def _unmarshall_reader(self, f: str | bytes | Mapping[str, Any], d: dict[str, Any]) -> dict[str, Any]:
         """Unmarshall a file into a `dict`."""
         return util.unmarshall_config_reader(f, d, self._get_config_type())
 
-    def _get_key_value_config(self):
+    def _get_key_value_config(self) -> None:
         """Retrieves the first found remote configuration."""
         for rp in self._remote_providers:
             val = self._get_remote_config(rp)
             self._kvstore = val
-            return None
+            return
 
         raise errors.RemoteConfigError("No Files Found")
 
-    def _get_remote_config(self, provider):
+    def _get_remote_config(self, provider: remote.RemoteProvider) -> dict[str, Any]:
         reader = provider.get()
         self._unmarshall_reader(reader, self._kvstore)
         return self._kvstore
 
-    def on_remote_config_change(self, func, *args, **kwargs):
+    def on_remote_config_change(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         self._on_remote_config_change = lambda x: func(*args, **kwargs)
 
         for rp in self._remote_providers:
             rp.add_listener(self._on_remote_config_change)
             return None
 
-    def watch_remote_config(self):
+    def watch_remote_config(self) -> None:
         for rp in self._remote_providers:
             rp.add_listener()
             return None
         raise errors.RemoteConfigError("No Files Found")
 
-    def all_keys(self, uppercase_keys=False):
+    def all_keys(self, uppercase_keys: bool = False) -> KeysView[str]:
         """Return all keys regardless where they are set."""
-        d = {}
+        d: dict[str, dict[str, Any]] = {}
 
-        for k in self._override.keys():
+        for k in self._override:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
-        for k in self._args.keys():
+        for k in self._args:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
-        for k in self._env.keys():
+        for k in self._env:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
-        for k in self._config.keys():
+        for k in self._config:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
-        for k in self._kvstore.keys():
+        for k in self._kvstore:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
-        for k in self._defaults.keys():
+        for k in self._defaults:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
-        for k in self._aliases.keys():
+        for k in self._aliases:
             d[k.upper() if uppercase_keys else k.lower()] = {}
 
         return d.keys()
 
-    def all_settings(self, uppercase_keys=False):
+    def all_settings(self, uppercase_keys: bool = False) -> dict[str, Any]:
         """Return all settings as a `dict`."""
-        d = {}
+        d: dict[str, Any] = {}
 
         for k in self.all_keys(uppercase_keys):
             d[k] = self.get(k)
 
         return d
 
-    def set_config_name(self, name):
+    def set_config_name(self, name: str) -> None:
         """Name for the config file. Does not include extension."""
         self._config_name = name
         self._config_file = ""
 
-    def set_config_type(self, type_):
+    def set_config_type(self, type_: str) -> None:
         """Sets the type of the configuration returned by the
         remote source, e.g. "json".
         """
-        self._config_type = type_
+        self._config_type = type_.lower()
 
-    def _get_config_type(self):
+    def _get_config_type(self) -> str:
         if self._config_type != "":
             return self._config_type
 
-        cf = self._get_config_file()
-        ext = os.path.splitext(cf)
+        _, ext = os.path.splitext(self._get_config_file())
+        return ext[1:].lower()
 
-        if len(ext) > 1:
-            return ext[1][1:]
-        else:
-            return ""
-
-    def _get_config_file(self):
+    def _get_config_file(self) -> str:
         if self._config_file == "":
             try:
                 cf = self._find_config_file()
@@ -698,27 +683,40 @@ class Vyper(object):
 
         return self._config_file
 
-    def _search_in_path(self, path):
-        log.debug("Searching for config in: {0}".format(path))
+    def _require_config_file(self) -> str:
+        if self._config_file == "":
+            self._config_file = self._find_config_file()
 
-        for ext in constants.SUPPORTED_EXTENSIONS:
-            full_path = "{0}/{1}.{2}".format(path, self._config_name, ext)
-            log.debug("Checking for {0}".format(full_path))
+        return self._config_file
+
+    def _search_in_path(self, path: str | os.PathLike[str]) -> str:
+        log.debug("Searching for config in: %s", path)
+        base = pathlib.Path(path)
+
+        extensions = list(constants.SUPPORTED_EXTENSIONS)
+        if self._config_type in constants.SUPPORTED_EXTENSIONS:
+            # When a config type is set explicitly, prefer it over the default
+            # extension order. Treat yaml and yml as aliases of each other.
+            extensions = [self._config_type]
+            if self._config_type == "yaml":
+                extensions.append("yml")
+            elif self._config_type == "yml":
+                extensions.append("yaml")
+
+        for ext in extensions:
+            full_path = base / f"{self._config_name}.{ext}"
+            log.debug("Checking for %s", full_path)
             if util.exists(full_path):
-                log.debug("Found: {0}".format(full_path))
-                return full_path
+                log.debug("Found: %s", full_path)
+                return str(full_path)
 
         return ""
 
-    def _find_config_file(self):
+    def _find_config_file(self) -> str:
         """Search all `config_paths` for any config file.
         Returns the first path that exists (and is a config file).
         """
-        log.info(
-            "Searching for config in: {0}".format(
-                ", ".join(str(p) for p in self._config_paths)
-            )
-        )
+        log.info("Searching for config in: %s", ", ".join(str(p) for p in self._config_paths))
 
         for cp in self._config_paths:
             f = self._search_in_path(cp)
@@ -727,7 +725,7 @@ class Vyper(object):
 
         raise errors.ConfigFileNotFoundError(self._config_name, self._config_paths)
 
-    def debug(self):  # pragma: no cover
+    def debug(self) -> None:  # pragma: no cover
         """Prints all configuration registries for debugging purposes."""
 
         print("Aliases:")
