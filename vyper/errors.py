@@ -1,13 +1,16 @@
+from collections.abc import Iterable
+
+
 class ConfigFileNotFoundError(Exception):
     """Denotes failing to find configuration file."""
 
-    def __init__(self, message, locations, *args):
+    def __init__(self, message: str, locations: Iterable[object], *args: object) -> None:
         self.message = message
-        self.locations = ", ".join(str(l) for l in locations)
-        super(ConfigFileNotFoundError, self).__init__(message, locations, *args)
+        self.locations = ", ".join(str(location) for location in locations)
+        super().__init__(message, locations, *args)
 
-    def __str__(self):
-        return "Config File {0} Not Found in {1}".format(self.message, self.locations)
+    def __str__(self) -> str:
+        return f"Config File {self.message} Not Found in {self.locations}"
 
 
 class RemoteConfigError(Exception):
@@ -15,23 +18,23 @@ class RemoteConfigError(Exception):
     pull the configuration from the remote provider.
     """
 
-    def __init__(self, message, *args):
+    def __init__(self, message: str, *args: object) -> None:
         self.message = message
-        super(RemoteConfigError, self).__init__(message, *args)
+        super().__init__(message, *args)
 
-    def __str__(self):
-        return "Remote Configuration Error {0}".format(self.message)
+    def __str__(self) -> str:
+        return f"Remote Configuration Error {self.message}"
 
 
 class UnsupportedConfigError(Exception):
     """Denotes encountering an unsupported configuration file type."""
 
-    def __init__(self, message, *args):
+    def __init__(self, message: str, *args: object) -> None:
         self.message = message
-        super(UnsupportedConfigError, self).__init__(message, *args)
+        super().__init__(message, *args)
 
-    def __str__(self):
-        return "Unsupported Config Type {0}".format(self.message)
+    def __str__(self) -> str:
+        return f"Unsupported Config Type {self.message}"
 
 
 class UnsupportedRemoteProviderError(Exception):
@@ -39,9 +42,9 @@ class UnsupportedRemoteProviderError(Exception):
     Currently only etcd, consul and zookeeper are supported.
     """
 
-    def __init__(self, message, *args):
+    def __init__(self, message: str, *args: object) -> None:
         self.message = message
-        super(UnsupportedRemoteProviderError, self).__init__(message, *args)
+        super().__init__(message, *args)
 
-    def __str__(self):
-        return "Unsupported Remote Provider Type {0}".format(self.message)
+    def __str__(self) -> str:
+        return f"Unsupported Remote Provider Type {self.message}"

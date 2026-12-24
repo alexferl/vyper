@@ -1,5 +1,5 @@
 # Universally supported extensions.
-SUPPORTED_EXTENSIONS = ["json", "toml", "yaml", "yml"]
+SUPPORTED_EXTENSIONS: list[str] = ["json", "toml", "yaml", "yml"]
 
 # Universally supported remote providers.
-SUPPORTED_REMOTE_PROVIDERS = ["etcd", "consul", "zookeeper"]
+SUPPORTED_REMOTE_PROVIDERS: list[str] = ["etcd", "consul", "zookeeper"]

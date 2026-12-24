@@ -1,4 +1,5 @@
 import consul
+
 from vyper import v
 
 client = consul.Consul()

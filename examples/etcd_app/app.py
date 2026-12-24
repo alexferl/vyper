@@ -1,4 +1,5 @@
 import etcd
+
 from vyper import v
 
 client = etcd.Client(port=2379)

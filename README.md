@@ -1,4 +1,4 @@
-# Vyper [![codecov](https://codecov.io/gh/alexferl/vyper/branch/master/graph/badge.svg)](https://codecov.io/gh/alexferl/vyper)
+# Vyper [![test](https://github.com/alexferl/vyper/actions/workflows/test.yaml/badge.svg)](https://github.com/alexferl/vyper/actions/workflows/test.yaml)
 
 Python configuration with (more) fangs! Python port of the very awesome [Viper](https://github.com/spf13/viper) for Go.
 
@@ -6,6 +6,22 @@ Python configuration with (more) fangs! Python port of the very awesome [Viper](
 The package changed name on pypi from `vyper` to `vyper-config` on August 20th 2018.
 The `vyper` name is now used by the following [project](https://github.com/ethereum/vyper).
 The `vyper-config` package is available on [PyPI](https://pypi.org/project/vyper-config/).
+
+## Installation
+
+Vyper requires Python 3.11 or newer.
+
+```shell
+pip install vyper-config
+```
+
+Remote configuration backends are optional extras:
+
+```shell
+pip install "vyper-config[consul]"
+pip install "vyper-config[etcd]"
+pip install "vyper-config[zookeeper]"
+```
 
 ## What is Vyper?
 
@@ -66,9 +82,9 @@ config file, environment variable, remote configuration or argument.
 Examples:
 
 ```python
-v.set_default('ContentDir', 'content')
-v.set_default('LayoutDir', 'layouts')
-v.set_default('Taxonomies', {'tag': 'tags', 'category': 'categories'})
+v.set_default("ContentDir", "content")
+v.set_default("LayoutDir", "layouts")
+v.set_default("Taxonomies", {"tag": "tags", "category": "categories"})
 ```
 
 ### Reading Config Files
@@ -84,12 +100,15 @@ None of the specific paths are required, but at least one path should be provide
 where a configuration file is expected.
 
 ```python
-v.set_config_name('config')  # name of config file (without extension)
-v.add_config_path('/etc/appname/')  # path to look for the config file in
-v.add_config_path('$HOME/.appname')  # call multiple times to add many search paths
-v.add_config_path('.')  # optionally look for config in the working directory
+v.set_config_name("config")  # name of config file (without extension)
+v.add_config_path("/etc/appname/")  # path to look for the config file in
+v.add_config_path("$HOME/.appname")  # call multiple times to add many search paths
+v.add_config_path(".")  # optionally look for config in the working directory
 v.read_in_config()  # Find and read the config file
 ```
+
+Set the config type with `set_config_type()` to restrict discovery to that
+extension. When set, `yaml` and `yml` are treated as aliases of each other.
 
 ### Watching and re-reading config files
 
@@ -106,8 +125,12 @@ Optionally you can provide a function for Vyper to run each time a change occurs
 
 ```python
 v.watch_config()
+
+
 def f():
-    print('Config file changed')
+    print("Config file changed")
+
+
 v.on_config_change(f)
 ```
 
@@ -118,10 +141,10 @@ variables, arguments, and remote K/V store, but you are not bound to them. You c
 also implement your own required configuration source and feed it to Vyper.
 
 ```python
-v.set_config_type('yaml')  # or v.set_config_type('YAML')
+v.set_config_type("yaml")  # or v.set_config_type('YAML')
 
 # any approach to require this configuration into your program.
-yaml_example = '''
+yaml_example = """
 Hacker: true
 name: steve
 hobbies:
@@ -134,11 +157,11 @@ clothing:
 age: 35
 eyes : brown
 beard: true
-'''
+"""
 
 v.read_config(yaml_example)
 
-v.get('name')  # this would be 'steve'
+v.get("name")  # this would be 'steve'
 ```
 
 ### Setting Overrides
@@ -146,8 +169,8 @@ v.get('name')  # this would be 'steve'
 These could be from a command line argument, or from your own application logic.
 
 ```python
-v.set('Verbose', True)
-v.set('LogFile', log_file)
+v.set("Verbose", True)
+v.set("LogFile", log_file)
 ```
 
 ### Registering and Using Aliases
@@ -155,13 +178,13 @@ v.set('LogFile', log_file)
 Aliases permit a single value to be referenced by multiple keys
 
 ```python
-v.register_alias('loud', 'Verbose')
+v.register_alias("loud", "Verbose")
 
-v.set('verbose', True)  # same result as next line
-v.set('loud', True)  # same result as prior line
+v.set("verbose", True)  # same result as next line
+v.set("loud", True)  # same result as prior line
 
-v.get_bool('loud')  # True
-v.get_bool('verbose')  # True
+v.get_bool("loud")  # True
+v.get_bool("verbose")  # True
 ```
 
 ### Working with Environment Variables
@@ -173,7 +196,7 @@ with ENV:
  * `automatic_env()`
  * `bind_env(string)`
  * `set_env_prefix(string)`
- * `set_env_replacer(string)`
+ * `set_env_key_replacer(old, new)`
 
 _When working with ENV variables, it’s important to recognize that Vyper
 treats ENV variables as case sensitive._
@@ -200,7 +223,7 @@ time a `v.get()` request is made. It will apply the following rules. It will
 check for a environment variable with a name matching the key uppercased and
 prefixed with the `env_prefix()` if set.
 
-`set_env_replacer()` allows you to use a `str` object to rewrite Env
+`set_env_key_replacer()` allows you to use a `str` object to rewrite Env
 keys to an extent. This is useful if you want to use `-` or something in your
 `get()` calls, but want your environmental variables to use `_` delimiters. An
 example of using it can be found in `tests/test_vyper.py`.
@@ -208,19 +231,19 @@ example of using it can be found in `tests/test_vyper.py`.
 #### Env example
 
 ```python
-v.set_env_prefix('spf')  # will be uppercased automatically
-v.bind_env('id')
+v.set_env_prefix("spf")  # will be uppercased automatically
+v.bind_env("id")
 
-os.environ['SPF_ID'] = '13'  # typically done outside of the app
+os.environ["SPF_ID"] = "13"  # typically done outside of the app
 
-id = v.get('id')  # 13
+id = v.get("id")  # 13
 ```
 
 ### Working with command line arguments
 
 Vyper has the ability to bind to command line arguments.
 Specifically, Vyper supports `argparse`.
-See [doc](docs.python.org/3.7/library/argparse.html#argparse.ArgumentParser)
+See [doc](https://docs.python.org/3/library/argparse.html#argparse.ArgumentParser)
 for more details.
 
 The values are set when the binding method is called.
@@ -233,18 +256,18 @@ Note: If you don't specify a default, the values will be set to `None`.
 
 ```python
 p = argparse.ArgumentParser(description="Application settings")
-p.add_argument('--app-name', type=str, help='Application and process name')
-p.add_argument('--env', type=str, choices=['dev', 'pre-prod', 'prod'], help='Application env')
-p.add_argument('--port', type=int, default=5000, help='Application port')
-p.add_argument('--password', type=str, help='Application password')
+p.add_argument("--app-name", type=str, help="Application and process name")
+p.add_argument("--env", type=str, choices=["dev", "pre-prod", "prod"], help="Application env")
+p.add_argument("--port", type=int, default=5000, help="Application port")
+p.add_argument("--password", type=str, help="Application password")
 v.bind_args(p)
 
 # "your_app.py", "--app-name=cmd-app", "--env=prod"
 
-app_name = v.get('app_name')  # 'cmd-app'
-env = v.get('env')            # 'prod'
-port = v.get('port')          # 5000
-password = v.get('password')  # `None`
+app_name = v.get("app_name")  # 'cmd-app'
+env = v.get("env")  # 'prod'
+port = v.get("port")  # 5000
+password = v.get("password")  # `None`
 ```
 
 ## Getting Values From Vyper
@@ -254,6 +277,7 @@ The following functions and methods exist:
 
  * `get(key)`
  * `get_bool(key) : bool`
+ * `get_bytes(key) : bytes`
  * `get_float(key) : float`
  * `get_int(key) : int`
  * `get_string(key) : str`
@@ -265,9 +289,9 @@ has been provided.
 
 Example:
 ```python
-v.get_string('logfile')  # case-insensitive Setting & Getting
-if v.get_bool('verbose'):
-    print('verbose enabled')
+v.get_string("logfile")  # case-insensitive Setting & Getting
+if v.get_bool("verbose"):
+    print("verbose enabled")
 ```
 ### Accessing nested keys
 
@@ -297,7 +321,7 @@ example, if the following JSON file is loaded:
 Vyper can access a nested field by passing a `.` delimited path of keys:
 
 ```python
-v.get_string('datastore.metric.host')  # returns '127.0.0.1'
+v.get_string("datastore.metric.host")  # returns '127.0.0.1'
 ```
 
 This obeys the precedence rules established above; the search for the root key
@@ -345,3 +369,44 @@ provides this. It is similar to a singleton.
 
 In all of the examples above, they demonstrate using vyper in it's singleton
 style approach.
+
+## Development
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```shell
+git clone https://github.com/alexferl/vyper.git
+cd vyper
+make dev
+```
+
+Run the test suite with `make test`, coverage with `make cover`, linting with
+`make lint`, type checks with `make type`, and dependency auditing with
+`make audit`.
+
+## Security
+
+Vyper parses YAML with `yaml.safe_load()` and rejects unsafe tags. JSON is parsed
+with the standard library `json` module and TOML with the standard library
+`tomllib`. Config files are read as UTF-8, and configuration roots must be
+mappings. Remote provider clients are optional and installed only through the
+corresponding extras.
+
+## Releasing
+
+Update `VERSION` and `CHANGELOG.md`, commit the changes, then tag and push the
+release:
+
+```shell
+git tag v2.0.0
+git push origin v2.0.0
+```
+
+The `publish` workflow verifies that the tag matches `VERSION`, builds the
+package, and uploads it to PyPI using trusted publishing. Configure a trusted
+publisher on PyPI for this repository, workflow `publish.yaml`, and environment
+`pypi` before the first release.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
