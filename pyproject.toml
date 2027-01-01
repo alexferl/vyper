@@ -36,7 +36,7 @@ urls.Homepage = "https://github.com/alexferl/vyper"
 
 [dependency-groups]
 dev = [
-  "coverage==7.18.0",
+  "coverage==7.18.1",
   "flask>=3.0.3",
   "kazoo>=2.9.0",
   "mypy==2.5.0",

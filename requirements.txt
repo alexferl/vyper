@@ -13,7 +13,7 @@ charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via flask
-coverage==7.18.0
+coverage==7.18.1
 distconfig3==1.0.1
     # via vyper-config
 distlib==0.4.5
